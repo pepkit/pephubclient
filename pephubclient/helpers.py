@@ -1,7 +1,9 @@
 import json
+import logging
 import os
+import time
 from pathlib import Path
-from typing import Any, Callable, Literal
+from typing import TYPE_CHECKING, Any, Callable, Literal
 from urllib.parse import urlencode
 
 import pandas as pd
@@ -21,19 +23,83 @@ from pydantic import ValidationError
 from requests.exceptions import ConnectionError
 from ubiquerg import parse_registry_path
 
-from pephubclient.constants import RegistryPath
+from pephubclient.connection import Connection, resolve_connection
+from pephubclient.constants import SIGN_IN_EXPIRED, RegistryPath, ResponseStatusCodes
 from pephubclient.exceptions import (
     BasePephubclientException,
     PEPExistsError,
+    RateLimitError,
     ResponseError,
 )
 from pephubclient.files_manager import FilesManager
 from pephubclient.models import ProjectDict
+from pephubclient.pacing import ANONYMOUS_PER_MINUTE, PACER, SIGNED_IN_PER_MINUTE
+
+if TYPE_CHECKING:
+    from pephubclient.pephub_oauth.pephub_oauth import SignIn
+
+_LOGGER = logging.getLogger("pephubclient")
+
+# Connect and read timeouts in seconds; big projects take a while to arrive.
+REQUEST_TIMEOUT: tuple[int, int] = (10, 120)
+# Retries after a 429 or 503, and the longest Retry-After worth waiting for.
+MAX_RETRIES: int = 3
+MAX_RETRY_WAIT: int = 60
+
+
+def error_detail(response: requests.Response) -> tuple[str | None, str | None]:
+    """
+    Read the error code and message from a PEPhub error answer.
+
+    PEPhub sends access errors as `{"detail": {"error": ..., "message": ...}}`.
+    Other errors, older servers and nginx send a plain-string `detail`, or HTML.
+
+    Args:
+        response: The answer.
+
+    Returns:
+        (code, message); either may be None.
+    """
+    try:
+        body = response.json()
+    except ValueError:
+        return None, None
+    detail = body.get("detail") if isinstance(body, dict) else None
+    if isinstance(detail, dict):
+        return detail.get("error"), detail.get("message")
+    if isinstance(detail, str):
+        return None, detail
+    return None, None
+
+
+def retry_after(response: requests.Response) -> int | None:
+    """The Retry-After header in seconds, or None if it is missing or not a number."""
+    try:
+        return max(0, int(float(response.headers.get("Retry-After"))))
+    except (TypeError, ValueError):
+        return None
 
 
 class RequestManager:
-    @staticmethod
+    """Base for every class that calls PEPhub. Every call goes through send_request."""
+
+    def __init__(self, sign_in: "SignIn | None" = None) -> None:
+        """
+        Args:
+            sign_in: The sign-in to send, shared with the other clients. None
+                calls anonymously (the sign-in routes themselves).
+        """
+        self.sign_in = sign_in
+
+    @property
+    def connection(self) -> Connection:
+        """Where to call PEPhub, and the headers to send."""
+        if self.sign_in is None:
+            return resolve_connection(None)
+        return self.sign_in.connection
+
     def send_request(
+        self,
         method: str,
         url: str,
         headers: dict | None = None,
@@ -41,25 +107,124 @@ class RequestManager:
         params: dict | None = None,
         json: dict | list | None = None,
     ) -> requests.Response:
-        request_return = requests.request(
-            method=method,
-            url=url,
-            verify=False,
-            cookies=cookies,
-            headers=headers,
-            params=params,
-            json=json,
-            timeout=10,
-        )
-        if request_return.status_code == 401:
-            if (
-                RequestManager.decode_response(request_return, output_json=True).get(
-                    "detail"
+        """
+        Call PEPhub. Every request goes through here.
+
+        - Calls are paced to stay under PEPhub's per-minute limits.
+        - 429 `rate_limited`, or 503 with a Retry-After: wait and retry, at most
+          3 times, if the wait is 60 s or less. Otherwise a 429 raises
+          RateLimitError and a 503 is returned.
+        - 401 `invalid_token` on a signed-in call: refresh the sign-in and
+          repeat the call once.
+
+        Args:
+            method: HTTP method.
+            url: Full URL.
+            headers: Headers to send on top of the connection's.
+            cookies: Cookies.
+            params: Query parameters.
+            json: JSON body.
+
+        Returns:
+            The answer, for the caller to check its status.
+
+        Raises:
+            RateLimitError: A rate limit was reached and waiting is not worth it.
+            ResponseError: The sign-in has expired and cannot be refreshed.
+        """
+        retries = 0
+        refreshed = False
+        while True:
+            if self.sign_in is not None:  # sign-in calls are few and not paced
+                PACER.wait(
+                    SIGNED_IN_PER_MINUTE
+                    if self.sign_in.signed_in
+                    else ANONYMOUS_PER_MINUTE
                 )
-                == "JWT has expired"
+            response = requests.request(
+                method=method,
+                url=url,
+                headers={**self.connection.headers, **(headers or {})},
+                cookies=cookies,
+                params=params,
+                json=json,
+                timeout=REQUEST_TIMEOUT,
+            )
+            status = response.status_code
+            if status in (
+                ResponseStatusCodes.TOO_MANY_REQUESTS,
+                ResponseStatusCodes.SERVICE_UNAVAILABLE,
             ):
-                raise ResponseError("JWT has expired. Please log in again.")
-        return request_return
+                wait = self._retry_wait(response, retries)
+                if wait is None:
+                    if status == ResponseStatusCodes.TOO_MANY_REQUESTS:
+                        raise self._rate_limit_error(response)
+                    return response
+                if status == ResponseStatusCodes.TOO_MANY_REQUESTS:
+                    _LOGGER.warning(f"PEPhub rate limit reached, waiting {wait} s")
+                else:
+                    _LOGGER.warning(f"PEPhub is busy, waiting {wait} s")
+                time.sleep(wait)
+                retries += 1
+                continue
+            if status == ResponseStatusCodes.UNAUTHORIZED and self._token_refused(
+                response
+            ):
+                if refreshed or not self.sign_in.refresh():
+                    raise ResponseError(SIGN_IN_EXPIRED)
+                refreshed = True
+                continue
+            return response
+
+    @staticmethod
+    def _retry_wait(response: requests.Response, retries: int) -> int | None:
+        """Seconds to wait before retrying a 429 or 503, or None to stop."""
+        if retries >= MAX_RETRIES:
+            return None
+        wait = retry_after(response)
+        if response.status_code == ResponseStatusCodes.TOO_MANY_REQUESTS:
+            code, _ = error_detail(response)
+            # nginx's own 429 has no error code: treat it as rate_limited.
+            if code not in (None, "rate_limited"):
+                return None
+            if wait is None:
+                wait = 2**retries
+        if wait is None or wait > MAX_RETRY_WAIT:
+            return None
+        return wait
+
+    def _rate_limit_error(self, response: requests.Response) -> RateLimitError:
+        """The error to raise for a 429 that will not be retried."""
+        _, message = error_detail(response)
+        wait = retry_after(response)
+        text = message or "PEPhub rate limit reached."
+        if not message and wait is not None:
+            text += f" Try again in {wait} seconds."
+        if self.sign_in is not None and not self.sign_in.signed_in:
+            text += " Run 'phc login' to sign in."
+        return RateLimitError(text, retry_after=wait)
+
+    def _token_refused(self, response: requests.Response) -> bool:
+        """Whether PEPhub refused the token this call sent: expired, revoked, or not PEPhub's."""
+        if self.sign_in is None or not self.sign_in.signed_in:
+            return False
+        code, message = error_detail(response)
+        return code == "invalid_token" or message == "JWT has expired"
+
+    @staticmethod
+    def unexpected_response(response: requests.Response) -> ResponseError:
+        """
+        The error for a status the call site does not expect.
+
+        Args:
+            response: The answer.
+
+        Returns:
+            A ResponseError naming the status and the server's message.
+        """
+        _, message = error_detail(response)
+        text = f"Unexpected return value. Error: {response.status_code}"
+        return ResponseError(f"{text}. {message}" if message else text)
 
     @staticmethod
     def decode_response(
@@ -97,22 +262,6 @@ class RequestManager:
             PEPHubClient variables transformed into string in correct format.
         """
         return "?" + urlencode(pep_variables)
-
-    @staticmethod
-    def parse_header(jwt_data: str | None = None) -> dict:
-        """
-        Create Authorization header.
-
-        Args:
-            jwt_data: JWT string.
-
-        Returns:
-            Authorization dict.
-        """
-        if jwt_data:
-            return {"Authorization": jwt_data}
-        else:
-            return {}
 
 
 class MessageHandler:

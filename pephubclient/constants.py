@@ -4,14 +4,15 @@ from enum import Enum
 from pydantic import BaseModel, field_validator
 
 DEFAULT_BASE_URL: str = "https://pephub-api.databio.org/"
-PEPHUB_BASE_URL: str = os.getenv("PEPHUB_BASE_URL", default=DEFAULT_BASE_URL)
-# PEPHUB_BASE_URL = "http://0.0.0.0:8000/"
 
-PEPHUB_SAMPLE_URL: str = f"{PEPHUB_BASE_URL}api/v1/projects/{{namespace}}/{{project}}/samples/{{sample_name}}"
-PEPHUB_VIEW_URL: str = (
-    f"{PEPHUB_BASE_URL}api/v1/projects/{{namespace}}/{{project}}/views/{{view_name}}"
+# Paths below the base URL (see connection.resolve_connection).
+PEPHUB_SAMPLE_PATH: str = "api/v1/projects/{namespace}/{project}/samples/{sample_name}"
+PEPHUB_VIEW_PATH: str = "api/v1/projects/{namespace}/{project}/views/{view_name}"
+PEPHUB_VIEW_SAMPLE_PATH: str = (
+    "api/v1/projects/{namespace}/{project}/views/{view_name}/{sample_name}"
 )
-PEPHUB_VIEW_SAMPLE_URL: str = f"{PEPHUB_BASE_URL}api/v1/projects/{{namespace}}/{{project}}/views/{{view_name}}/{{sample_name}}"
+
+SIGN_IN_EXPIRED: str = "Your PEPhub sign-in has expired. Run 'phc login'."
 
 
 class RegistryPath(BaseModel):
@@ -30,6 +31,7 @@ class CachedToken(BaseModel):
     """Credentials persisted to the TOML cache file."""
 
     token: str | None = None
+    refresh_token: str | None = None
     base_url: str = DEFAULT_BASE_URL
 
 
@@ -40,7 +42,9 @@ class ResponseStatusCodes(int, Enum):
     FORBIDDEN = 403
     NOT_EXIST = 404
     CONFLICT = 409
+    TOO_MANY_REQUESTS = 429
     INTERNAL_ERROR = 500
+    SERVICE_UNAVAILABLE = 503
 
 
 USER_DATA_FILE_NAME: str = "jwt.toml"

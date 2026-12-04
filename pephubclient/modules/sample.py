@@ -1,6 +1,6 @@
 import logging
 
-from pephubclient.constants import PEPHUB_SAMPLE_URL, ResponseStatusCodes
+from pephubclient.constants import PEPHUB_SAMPLE_PATH, ResponseStatusCodes
 from pephubclient.exceptions import ResponseError
 from pephubclient.helpers import RequestManager
 
@@ -14,13 +14,6 @@ class PEPHubSample(RequestManager):
     Provides methods for getting, creating, updating and removing samples. This class
     is not related to the peppy.Sample class.
     """
-
-    def __init__(self, jwt_data: str | None = None) -> None:
-        """
-        Args:
-            jwt_data: JWT token for authorization.
-        """
-        self.__jwt_data = jwt_data
 
     def get(
         self,
@@ -47,9 +40,7 @@ class PEPHubSample(RequestManager):
 
         url = url + self.parse_query_param(pep_variables={"tag": tag})
 
-        response = self.send_request(
-            method="GET", url=url, headers=self.parse_header(self.__jwt_data)
-        )
+        response = self.send_request(method="GET", url=url)
         if response.status_code == ResponseStatusCodes.OK:
             return self.decode_response(response, output_json=True)
         if response.status_code == ResponseStatusCodes.NOT_EXIST:
@@ -59,9 +50,7 @@ class PEPHubSample(RequestManager):
         elif response.status_code == ResponseStatusCodes.INTERNAL_ERROR:
             raise ResponseError("Internal server error. Unexpected return value.")
         else:
-            raise ResponseError(
-                f"Unexpected return value. Error: {response.status_code}"
-            )
+            raise self.unexpected_response(response)
 
     def create(
         self,
@@ -100,7 +89,6 @@ class PEPHubSample(RequestManager):
         response = self.send_request(
             method="POST",
             url=url,
-            headers=self.parse_header(self.__jwt_data),
             json=sample_dict,
         )
         if response.status_code == ResponseStatusCodes.ACCEPTED:
@@ -115,9 +103,7 @@ class PEPHubSample(RequestManager):
                 f"Sample '{sample_name}' already exists. Set overwrite to True to overwrite sample."
             )
         else:
-            raise ResponseError(
-                f"Unexpected return value. Error: {response.status_code}"
-            )
+            raise self.unexpected_response(response)
 
     def update(
         self,
@@ -146,7 +132,6 @@ class PEPHubSample(RequestManager):
         response = self.send_request(
             method="PATCH",
             url=url,
-            headers=self.parse_header(self.__jwt_data),
             json=sample_dict,
         )
         if response.status_code == ResponseStatusCodes.ACCEPTED:
@@ -159,9 +144,7 @@ class PEPHubSample(RequestManager):
                 f"Sample '{sample_name}' or project {namespace}/{name}:{tag} does not exist. Error: {response.status_code}"
             )
         else:
-            raise ResponseError(
-                f"Unexpected return value. Error: {response.status_code}"
-            )
+            raise self.unexpected_response(response)
 
     def remove(self, namespace: str, name: str, tag: str, sample_name: str) -> None:
         """
@@ -182,7 +165,6 @@ class PEPHubSample(RequestManager):
         response = self.send_request(
             method="DELETE",
             url=url,
-            headers=self.parse_header(self.__jwt_data),
         )
         if response.status_code == ResponseStatusCodes.ACCEPTED:
             _LOGGER.info(
@@ -194,12 +176,11 @@ class PEPHubSample(RequestManager):
                 f"Sample '{sample_name}' or project {namespace}/{name}:{tag} does not exist. Error: {response.status_code}"
             )
         else:
-            raise ResponseError(
-                f"Unexpected return value. Error: {response.status_code}"
-            )
+            raise self.unexpected_response(response)
 
-    @staticmethod
-    def _build_sample_request_url(namespace: str, name: str, sample_name: str) -> str:
+    def _build_sample_request_url(
+        self, namespace: str, name: str, sample_name: str
+    ) -> str:
         """
         Build URL for sample request.
 
@@ -211,6 +192,6 @@ class PEPHubSample(RequestManager):
         Returns:
             URL string.
         """
-        return PEPHUB_SAMPLE_URL.format(
+        return self.connection.base_url + PEPHUB_SAMPLE_PATH.format(
             namespace=namespace, project=name, sample_name=sample_name
         )

@@ -2,6 +2,21 @@
   
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) format.
 
+## [0.7.0] - unreleased
+### Added
+- Retry a call when PEPhub's rate limit asks for a wait of a minute or less; raise `RateLimitError` for a longer wait
+- Pace calls to stay under PEPhub's per-minute limits: about 50 a minute, or 250 when signed in
+- Renew an expired sign-in with a PEPhub refresh token; `phc logout` revokes it
+- Send `User-Agent: pephubclient/<version>`
+
+### Changed
+- Send the token as `Authorization: Bearer <token>`
+- Verify TLS certificates
+- Use one base URL for every call: `PEPHUB_BASE_URL`, else the URL stored at login
+- Raise `ResponseError` with the server's message for any unexpected status (`load_raw_pep` and `find_project` no longer return `None`)
+- `phc login` checks for the browser sign-in every 2 seconds for up to 5 minutes
+- Allow 120 seconds to read an answer, for big projects
+
 ## [0.5.1] - 2026-03-18
 ### Fixed
 - Fixed saving project to pephub [#55](https://github.com/pepkit/pephubclient/issues/55)

@@ -1,4 +1,5 @@
 import os
+import tempfile
 import zipfile
 from contextlib import suppress
 from pathlib import Path
@@ -15,11 +16,23 @@ class FilesManager:
     @staticmethod
     def save_token_data(path: str, token: CachedToken) -> None:
         """
-        Save cached token data (jwt + base url) to provided path as TOML.
+        Save cached token data (tokens + base url) to provided path as TOML.
+
+        Writes a temporary file and renames it over the old one, so a crash
+        cannot leave a half-written file or lose a refreshed token. The file is
+        readable by its owner only.
         """
-        Path(os.path.dirname(path)).mkdir(parents=True, exist_ok=True)
-        with open(path, "w") as f:
-            toml.dump(token.model_dump(), f)
+        folder = os.path.dirname(path) or "."
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(dir=folder, prefix=".jwt-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w") as f:
+                toml.dump(token.model_dump(), f)
+            os.replace(tmp_path, path)
+        except BaseException:
+            with suppress(FileNotFoundError):
+                os.remove(tmp_path)
+            raise
 
     @staticmethod
     def load_token_data(path: str) -> CachedToken:

@@ -51,8 +51,25 @@ To login, use the `login` argument; to logout, use `logout`.
 
 e.g. `phc login --token <JWT> --url https://pephub.databio.org/`
 
-Credentials are cached in `$PH_HOME/jwt.toml`, which stores both the token and its base URL.
+Credentials are cached in `$PH_HOME/jwt.toml`, which stores the token, its refresh token and its base URL.
 `PH_HOME` defaults to `~/.pephubclient/`; set the `PH_HOME` environment variable to use a different directory.
+When the token expires, pephubclient renews it with the refresh token. If that fails, run `phc login` again.
+`phc logout` revokes the sign-in and deletes the file.
+
+## Limits
+
+PEPhub limits how many API calls one caller can make.
+pephubclient works without signing in, but anonymous calls are limited per IP address.
+`phc login` raises your limits and gives access to your namespace.
+
+pephubclient paces itself to stay under the per-minute limits: about 50 calls a minute, or 250 when signed in. A longer loop slows down instead of failing.
+It cannot see calls from your other jobs, so you can still reach a limit.
+
+When you reach a limit, PEPhub answers `429 Too Many Requests` and says how many seconds to wait.
+If the wait is a minute or less, pephubclient waits and tries again, up to three times.
+Otherwise it stops with a `RateLimitError` that carries PEPhub's message and `retry_after` (seconds); the `phc` commands print the message.
+
+See [PEPhub API limits](https://pep.databio.org/pephub/user/limits/) for the numbers.
 
 ----
 ```text

@@ -1,6 +1,6 @@
 [project]
 name = "pephubclient"
-version = "0.6.1"
+version = "0.7.0"
 description = "PEPhub command line interface."
 readme = "README.md"
 license = "BSD-2-Clause"
