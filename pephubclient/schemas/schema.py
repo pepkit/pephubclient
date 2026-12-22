@@ -5,11 +5,11 @@ from pephubclient.exceptions import ResponseError
 from pephubclient.helpers import RequestManager
 from pephubclient.schemas.constants import (
     LATEST_VERSION,
-    PEPHUB_SCHEMA_NEW_SCHEMA_URL,
-    PEPHUB_SCHEMA_NEW_VERSION_URL,
-    PEPHUB_SCHEMA_RECORD_URL,
-    PEPHUB_SCHEMA_VERSION_URL,
-    PEPHUB_SCHEMA_VERSIONS_URL,
+    PEPHUB_SCHEMA_NEW_SCHEMA_PATH,
+    PEPHUB_SCHEMA_NEW_VERSION_PATH,
+    PEPHUB_SCHEMA_RECORD_PATH,
+    PEPHUB_SCHEMA_VERSION_PATH,
+    PEPHUB_SCHEMA_VERSIONS_PATH,
 )
 from pephubclient.schemas.models import (
     NewSchemaRecordModel,
@@ -30,13 +30,6 @@ class PEPHubSchema(RequestManager):
     schema versions.
     """
 
-    def __init__(self, jwt_data: str | None = None) -> None:
-        """
-        Args:
-            jwt_data: JWT token for authorization.
-        """
-        self.__jwt_data = jwt_data
-
     def get(
         self, namespace: str, schema_name: str, version: str = LATEST_VERSION
     ) -> dict:
@@ -53,10 +46,12 @@ class PEPHubSchema(RequestManager):
         """
         pephub_response = self.send_request(
             method="GET",
-            url=PEPHUB_SCHEMA_VERSION_URL.format(
-                namespace=namespace, schema_name=schema_name, version=version
+            url=self._build_url(
+                PEPHUB_SCHEMA_VERSION_PATH,
+                namespace=namespace,
+                schema_name=schema_name,
+                version=version,
             ),
-            headers=self.parse_header(self.__jwt_data),
             cookies=None,
         )
         if pephub_response.status_code == ResponseStatusCodes.OK:
@@ -70,9 +65,7 @@ class PEPHubSchema(RequestManager):
                 f"Internal server error. Unexpected return value. Error: {pephub_response.status_code}"
             )
         else:
-            raise ResponseError(
-                f"Unexpected Status code return. Error: {pephub_response.status_code}"
-            )
+            raise self.unexpected_response(pephub_response)
 
     def get_versions(self, namespace: str, schema_name: str) -> SchemaVersionResult:
         """
@@ -87,10 +80,11 @@ class PEPHubSchema(RequestManager):
         """
         pephub_response = self.send_request(
             method="GET",
-            url=PEPHUB_SCHEMA_VERSIONS_URL.format(
-                namespace=namespace, schema_name=schema_name
+            url=self._build_url(
+                PEPHUB_SCHEMA_VERSIONS_PATH,
+                namespace=namespace,
+                schema_name=schema_name,
             ),
-            headers=self.parse_header(self.__jwt_data),
             cookies=None,
         )
 
@@ -105,9 +99,7 @@ class PEPHubSchema(RequestManager):
                 f"Internal server error. Unexpected return value. Error: {pephub_response.status_code}"
             )
         else:
-            raise ResponseError(
-                f"Unexpected Status code return. Error: {pephub_response.status_code}"
-            )
+            raise self.unexpected_response(pephub_response)
 
     def create_schema(
         self,
@@ -142,7 +134,7 @@ class PEPHubSchema(RequestManager):
         Raises:
             ResponseError: If status is not 202.
         """
-        url = PEPHUB_SCHEMA_NEW_SCHEMA_URL.format(namespace=namespace)
+        url = self._build_url(PEPHUB_SCHEMA_NEW_SCHEMA_PATH, namespace=namespace)
         request_body = NewSchemaRecordModel(
             schema_name=schema_name,
             description=description,
@@ -159,7 +151,6 @@ class PEPHubSchema(RequestManager):
         pephub_response = self.send_request(
             method="POST",
             url=url,
-            headers=self.parse_header(self.__jwt_data),
             cookies=None,
             json=request_body,
         )
@@ -176,9 +167,7 @@ class PEPHubSchema(RequestManager):
             )
 
         else:
-            raise ResponseError(
-                f"Unexpected error. Status code: {pephub_response.status_code}"
-            )
+            raise self.unexpected_response(pephub_response)
 
     def add_version(
         self,
@@ -205,8 +194,8 @@ class PEPHubSchema(RequestManager):
         Raises:
             ResponseError: If status is not 202.
         """
-        url = PEPHUB_SCHEMA_NEW_VERSION_URL.format(
-            namespace=namespace, schema_name=schema_name
+        url = self._build_url(
+            PEPHUB_SCHEMA_NEW_VERSION_PATH, namespace=namespace, schema_name=schema_name
         )
         request_body = NewSchemaVersionModel(
             contributors=contributors,
@@ -219,7 +208,6 @@ class PEPHubSchema(RequestManager):
         pephub_response = self.send_request(
             method="POST",
             url=url,
-            headers=self.parse_header(self.__jwt_data),
             cookies=None,
             json=request_body,
         )
@@ -236,9 +224,7 @@ class PEPHubSchema(RequestManager):
             )
 
         else:
-            raise ResponseError(
-                f"Unexpected error. Status code: {pephub_response.status_code}"
-            )
+            raise self.unexpected_response(pephub_response)
 
     def update_record(
         self,
@@ -263,14 +249,13 @@ class PEPHubSchema(RequestManager):
 
         update_fields = update_fields.model_dump(exclude_none=True, exclude_unset=True)
 
-        url = PEPHUB_SCHEMA_RECORD_URL.format(
-            namespace=namespace, schema_name=schema_name
+        url = self._build_url(
+            PEPHUB_SCHEMA_RECORD_PATH, namespace=namespace, schema_name=schema_name
         )
 
         pephub_response = self.send_request(
             method="PATCH",
             url=url,
-            headers=self.parse_header(self.__jwt_data),
             cookies=None,
             json=update_fields,
         )
@@ -290,9 +275,7 @@ class PEPHubSchema(RequestManager):
             )
 
         else:
-            raise ResponseError(
-                f"Unexpected error. Status code: {pephub_response.status_code}"
-            )
+            raise self.unexpected_response(pephub_response)
 
     def update_version(
         self,
@@ -314,8 +297,11 @@ class PEPHubSchema(RequestManager):
         Raises:
             ResponseError: If status is not 202.
         """
-        url = PEPHUB_SCHEMA_VERSION_URL.format(
-            namespace=namespace, schema_name=schema_name, version=version
+        url = self._build_url(
+            PEPHUB_SCHEMA_VERSION_PATH,
+            namespace=namespace,
+            schema_name=schema_name,
+            version=version,
         )
 
         if isinstance(update_fields, dict):
@@ -326,7 +312,6 @@ class PEPHubSchema(RequestManager):
         pephub_response = self.send_request(
             method="PATCH",
             url=url,
-            headers=self.parse_header(self.__jwt_data),
             cookies=None,
             json=update_fields,
         )
@@ -346,9 +331,7 @@ class PEPHubSchema(RequestManager):
             )
 
         else:
-            raise ResponseError(
-                f"Unexpected error. Status code: {pephub_response.status_code}"
-            )
+            raise self.unexpected_response(pephub_response)
 
     def delete_schema(self, namespace: str, schema_name: str) -> None:
         """
@@ -358,14 +341,13 @@ class PEPHubSchema(RequestManager):
             namespace: Namespace of the schema.
             schema_name: Name of the schema version.
         """
-        url = PEPHUB_SCHEMA_RECORD_URL.format(
-            namespace=namespace, schema_name=schema_name
+        url = self._build_url(
+            PEPHUB_SCHEMA_RECORD_PATH, namespace=namespace, schema_name=schema_name
         )
 
         pephub_response = self.send_request(
             method="DELETE",
             url=url,
-            headers=self.parse_header(self.__jwt_data),
             cookies=None,
         )
 
@@ -384,9 +366,7 @@ class PEPHubSchema(RequestManager):
             )
 
         else:
-            raise ResponseError(
-                f"Unexpected error. Status code: {pephub_response.status_code}"
-            )
+            raise self.unexpected_response(pephub_response)
 
     def delete_version(
         self,
@@ -405,14 +385,16 @@ class PEPHubSchema(RequestManager):
         Raises:
             ResponseError: If status is not 202.
         """
-        url = PEPHUB_SCHEMA_VERSION_URL.format(
-            namespace=namespace, schema_name=schema_name, version=version
+        url = self._build_url(
+            PEPHUB_SCHEMA_VERSION_PATH,
+            namespace=namespace,
+            schema_name=schema_name,
+            version=version,
         )
 
         pephub_response = self.send_request(
             method="DELETE",
             url=url,
-            headers=self.parse_header(self.__jwt_data),
             cookies=None,
         )
 
@@ -431,6 +413,4 @@ class PEPHubSchema(RequestManager):
             )
 
         else:
-            raise ResponseError(
-                f"Unexpected error. Status code: {pephub_response.status_code}"
-            )
+            raise self.unexpected_response(pephub_response)

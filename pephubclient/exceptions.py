@@ -36,3 +36,11 @@ class FileDoesNotExistError(BasePephubclientException):
     def __init__(self, message: str | None = None) -> None:
         self.message = message
         super().__init__(self.message or self.default_message)
+
+
+class RateLimitError(ResponseError):
+    """PEPhub refused the call because a rate limit was reached."""
+
+    def __init__(self, message: str | None = None, retry_after: int | None = None):
+        self.retry_after = retry_after
+        super().__init__(message)

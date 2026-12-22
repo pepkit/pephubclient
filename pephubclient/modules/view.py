@@ -3,8 +3,8 @@ import logging
 import peppy
 
 from pephubclient.constants import (
-    PEPHUB_VIEW_SAMPLE_URL,
-    PEPHUB_VIEW_URL,
+    PEPHUB_VIEW_PATH,
+    PEPHUB_VIEW_SAMPLE_PATH,
     ResponseStatusCodes,
 )
 from pephubclient.exceptions import ResponseError
@@ -21,13 +21,6 @@ class PEPHubView(RequestManager):
     Provides methods for getting, creating, updating and removing views. This class
     aims to wrap the Views API for easier maintenance and better user experience.
     """
-
-    def __init__(self, jwt_data: str | None = None) -> None:
-        """
-        Args:
-            jwt_data: JWT token for authorization.
-        """
-        self.__jwt_data = jwt_data
 
     def get(
         self, namespace: str, name: str, tag: str, view_name: str, raw: bool = False
@@ -51,9 +44,7 @@ class PEPHubView(RequestManager):
 
         url = url + self.parse_query_param(pep_variables={"tag": tag})
 
-        response = self.send_request(
-            method="GET", url=url, headers=self.parse_header(self.__jwt_data)
-        )
+        response = self.send_request(method="GET", url=url)
         if response.status_code == ResponseStatusCodes.OK:
             output = self.decode_response(response, output_json=True)
             if raw:
@@ -63,9 +54,7 @@ class PEPHubView(RequestManager):
         elif response.status_code == ResponseStatusCodes.NOT_EXIST:
             raise ResponseError("View does not exist, or you are unauthorized.")
         else:
-            raise ResponseError(
-                f"Internal server error. Unexpected return value. Error: {response.status_code}"
-            )
+            raise self.unexpected_response(response)
 
     def create(
         self,
@@ -101,7 +90,6 @@ class PEPHubView(RequestManager):
         response = self.send_request(
             method="POST",
             url=url,
-            headers=self.parse_header(self.__jwt_data),
             params={"description": description, "no_fail": no_fail},
             json=sample_list,
         )
@@ -117,7 +105,7 @@ class PEPHubView(RequestManager):
         elif response.status_code == ResponseStatusCodes.CONFLICT:
             raise ResponseError(f"View '{view_name}' already exists in the project.")
         else:
-            raise ResponseError(f"Unexpected return value.{response.status_code}")
+            raise self.unexpected_response(response)
 
     def delete(self, namespace: str, name: str, tag: str, view_name: str) -> None:
         """
@@ -135,9 +123,7 @@ class PEPHubView(RequestManager):
 
         url = url + self.parse_query_param(pep_variables={"tag": tag})
 
-        response = self.send_request(
-            method="DELETE", url=url, headers=self.parse_header(self.__jwt_data)
-        )
+        response = self.send_request(method="DELETE", url=url)
 
         if response.status_code == ResponseStatusCodes.ACCEPTED:
             _LOGGER.info(
@@ -149,7 +135,7 @@ class PEPHubView(RequestManager):
         elif response.status_code == ResponseStatusCodes.UNAUTHORIZED:
             raise ResponseError("You are unauthorized to delete this view.")
         else:
-            raise ResponseError("Unexpected return value. ")
+            raise self.unexpected_response(response)
 
     def add_sample(
         self,
@@ -181,7 +167,6 @@ class PEPHubView(RequestManager):
         response = self.send_request(
             method="POST",
             url=url,
-            headers=self.parse_header(self.__jwt_data),
         )
         if response.status_code == ResponseStatusCodes.ACCEPTED:
             _LOGGER.info(
@@ -195,9 +180,7 @@ class PEPHubView(RequestManager):
         elif response.status_code == ResponseStatusCodes.CONFLICT:
             raise ResponseError(f"Sample '{sample_name}' already exists in the view.")
         else:
-            raise ResponseError(
-                f"Unexpected return value. Error: {response.status_code}"
-            )
+            raise self.unexpected_response(response)
 
     def remove_sample(
         self,
@@ -229,7 +212,6 @@ class PEPHubView(RequestManager):
         response = self.send_request(
             method="DELETE",
             url=url,
-            headers=self.parse_header(self.__jwt_data),
         )
         if response.status_code == ResponseStatusCodes.ACCEPTED:
             _LOGGER.info(
@@ -245,13 +227,14 @@ class PEPHubView(RequestManager):
                 "You are unauthorized to remove this sample from the view."
             )
         else:
-            raise ResponseError(
-                f"Unexpected return value. Error: {response.status_code}"
-            )
+            raise self.unexpected_response(response)
 
-    @staticmethod
     def _build_view_request_url(
-        namespace: str, name: str, view_name: str, sample_name: str | None = None
+        self,
+        namespace: str,
+        name: str,
+        view_name: str,
+        sample_name: str | None = None,
     ) -> str:
         """
         Build URL for view request.
@@ -266,13 +249,15 @@ class PEPHubView(RequestManager):
             URL string.
         """
         if sample_name:
-            return PEPHUB_VIEW_SAMPLE_URL.format(
+            return self._build_url(
+                PEPHUB_VIEW_SAMPLE_PATH,
                 namespace=namespace,
                 project=name,
                 view_name=view_name,
                 sample_name=sample_name,
             )
-        return PEPHUB_VIEW_URL.format(
+        return self._build_url(
+            PEPHUB_VIEW_PATH,
             namespace=namespace,
             project=name,
             view_name=view_name,

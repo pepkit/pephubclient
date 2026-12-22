@@ -1,7 +1,6 @@
 from typing import Literal
 
 import peppy
-import urllib3
 from peppy.const import (
     CONFIG_KEY,
     NAME_KEY,
@@ -13,7 +12,9 @@ from typing_extensions import deprecated
 from ubiquerg import parse_registry_path
 
 from pephubclient.constants import (
-    PATH_TO_TOKEN_FILE,
+    PEPHUB_NAMESPACE_PROJECTS_PATH,
+    PEPHUB_PROJECT_PATH,
+    CachedToken,
     RegistryPath,
     ResponseStatusCodes,
 )
@@ -21,7 +22,6 @@ from pephubclient.exceptions import (
     IncorrectQueryStringError,
     ResponseError,
 )
-from pephubclient.files_manager import FilesManager
 from pephubclient.helpers import MessageHandler, RequestManager, save_pep
 from pephubclient.models import (
     ProjectAnnotationModel,
@@ -31,21 +31,18 @@ from pephubclient.models import (
 )
 from pephubclient.modules.sample import PEPHubSample
 from pephubclient.modules.view import PEPHubView
-from pephubclient.pephub_oauth.pephub_oauth import PEPHubAuth
+from pephubclient.pephub_oauth.models import PEPHubDeviceTokenResponse
+from pephubclient.pephub_oauth.pephub_oauth import PEPHubAuth, SignIn
 from pephubclient.schemas.schema import PEPHubSchema
-
-urllib3.disable_warnings()
 
 
 class PEPHubClient(RequestManager):
     def __init__(self) -> None:
-        cached = FilesManager.load_token_data(PATH_TO_TOKEN_FILE)
-        self.__jwt_data = cached.token
-        self.__base_url = cached.base_url.rstrip("/") + "/"
+        super().__init__(SignIn())
 
-        self.__view = PEPHubView(self.__jwt_data)
-        self.__sample = PEPHubSample(self.__jwt_data)
-        self.__schema = PEPHubSchema(self.__jwt_data)
+        self.__view = PEPHubView(self.sign_in)
+        self.__sample = PEPHubSample(self.sign_in)
+        self.__schema = PEPHubSchema(self.sign_in)
 
     @property
     def view(self) -> PEPHubView:
@@ -68,25 +65,28 @@ class PEPHubClient(RequestManager):
                 device-code flow is skipped.
             url: Base URL for PEPhub. If provided, overrides the cached/default URL.
         """
-        cached = FilesManager.load_token_data(PATH_TO_TOKEN_FILE)
-        if url:
-            cached.base_url = url
+        base_url = url or self.connection.base_url
         if token:
             MessageHandler.print_warning("Token provided. Registering...")
-            cached.token = token
+            tokens = PEPHubDeviceTokenResponse(jwt_token=token)
         else:
-            cached.token = PEPHubAuth().login_to_pephub(base_url=cached.base_url)
+            tokens = PEPHubAuth().login_to_pephub(base_url=base_url)
+            if tokens is None:
+                return
 
-        FilesManager.save_token_data(PATH_TO_TOKEN_FILE, cached)
-        self.__jwt_data = cached.token
-        self.__base_url = cached.base_url.rstrip("/") + "/"
+        self.sign_in.store(
+            CachedToken(
+                token=tokens.jwt_token,
+                refresh_token=tokens.refresh_token,
+                base_url=base_url,
+            )
+        )
 
     def logout(self) -> None:
         """
-        Log out from PEPhub.
+        Log out from PEPhub: revoke the sign-in and delete the stored tokens.
         """
-        FilesManager.delete_file_if_exists(PATH_TO_TOKEN_FILE)
-        self.__jwt_data = None
+        self.sign_in.forget()
 
     def pull(
         self,
@@ -196,7 +196,6 @@ class PEPHubClient(RequestManager):
         pep_dict["config"] = pep_dict.pop(CONFIG_KEY)
         pep_dict["samples"] = pep_dict.pop(SAMPLE_RAW_DICT_KEY)
         pep_dict["subsamples"] = pep_dict.pop(SUBSAMPLE_RAW_LIST_KEY)
-        print(pep_dict)
         upload_data = ProjectUploadData(
             pep_dict=pep_dict,
             tag=tag,
@@ -206,7 +205,6 @@ class PEPHubClient(RequestManager):
         pephub_response = self.send_request(
             method="POST",
             url=self._build_push_request_url(namespace=namespace),
-            headers=self.parse_header(self.__jwt_data),
             json=upload_data.model_dump(),
             cookies=None,
         )
@@ -225,18 +223,7 @@ class PEPHubClient(RequestManager):
                 "User does not have permission to write to this namespace!"
             )
         else:
-            detail = ""
-            try:
-                detail = self.decode_response(pephub_response, output_json=True).get(
-                    "detail", ""
-                )
-            except Exception:
-                pass
-            raise ResponseError(
-                f"Unexpected Response Error. {pephub_response.status_code}: {detail}"
-                if detail
-                else f"Unexpected Response Error. {pephub_response.status_code}"
-            )
+            raise self.unexpected_response(pephub_response)
         return None
 
     def find_project(
@@ -286,7 +273,6 @@ class PEPHubClient(RequestManager):
         pephub_response = self.send_request(
             method="GET",
             url=url,
-            headers=self.parse_header(self.__jwt_data),
             json=None,
             cookies=None,
         )
@@ -296,6 +282,7 @@ class PEPHubClient(RequestManager):
             for project_found in decoded_response["results"]:
                 project_list.append(ProjectAnnotationModel(**project_found))
             return SearchReturnModel(**decoded_response)
+        raise self.unexpected_response(pephub_response)
 
     @deprecated("This method is deprecated. Use load_raw_pep instead.")
     def _load_raw_pep(
@@ -341,7 +328,6 @@ class PEPHubClient(RequestManager):
         pephub_response = self.send_request(
             method="GET",
             url=self._build_pull_request_url(query_param=query_param),
-            headers=self.parse_header(self.__jwt_data),
             cookies=None,
         )
         if pephub_response.status_code == ResponseStatusCodes.OK:
@@ -352,11 +338,14 @@ class PEPHubClient(RequestManager):
             return correct_proj_dict.model_dump(by_alias=True)
 
         if pephub_response.status_code == ResponseStatusCodes.NOT_EXIST:
-            raise ResponseError("File does not exist, or you are unauthorized.")
+            raise ResponseError(
+                f"'{registry_path}' does not exist, or you are unauthorized."
+            )
         if pephub_response.status_code == ResponseStatusCodes.INTERNAL_ERROR:
             raise ResponseError(
                 f"Internal server error. Unexpected return value. Error: {pephub_response.status_code}"
             )
+        raise self.unexpected_response(pephub_response)
 
     def _set_registry_data(self, query_string: str) -> None:
         """
@@ -384,12 +373,11 @@ class PEPHubClient(RequestManager):
         query_param = query_param or {}
         query_param["tag"] = self.registry_path.tag
 
-        endpoint = self.registry_path.namespace + "/" + self.registry_path.item
-
-        variables_string = self.parse_query_param(query_param)
-        endpoint += variables_string
-
-        return f"{self.__base_url}api/v1/projects/" + endpoint
+        return self._build_url(
+            PEPHUB_PROJECT_PATH,
+            namespace=self.registry_path.namespace,
+            project=self.registry_path.item,
+        ) + self.parse_query_param(query_param)
 
     def _build_project_search_url(
         self, namespace: str, query_param: dict = None
@@ -404,10 +392,9 @@ class PEPHubClient(RequestManager):
         Returns:
             URL string.
         """
-        variables_string = RequestManager.parse_query_param(query_param)
-        endpoint = variables_string
-
-        return f"{self.__base_url}api/v1/namespaces/{namespace}/projects" + endpoint
+        return self._build_url(
+            PEPHUB_NAMESPACE_PROJECTS_PATH, namespace=namespace
+        ) + self.parse_query_param(query_param)
 
     def _build_push_request_url(self, namespace: str) -> str:
         """
@@ -419,4 +406,6 @@ class PEPHubClient(RequestManager):
         Returns:
             URL string.
         """
-        return f"{self.__base_url}api/v1/namespaces/{namespace}/projects/json"
+        return self._build_url(
+            f"{PEPHUB_NAMESPACE_PROJECTS_PATH}/json", namespace=namespace
+        )

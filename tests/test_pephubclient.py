@@ -6,6 +6,7 @@ import pytest
 from pephubclient.constants import CachedToken
 from pephubclient.exceptions import ResponseError
 from pephubclient.helpers import is_registry_path
+from pephubclient.pephub_oauth.models import PEPHubDeviceTokenResponse
 from pephubclient.pephubclient import PEPHubClient
 
 SAMPLE_PEP = os.path.join(
@@ -32,8 +33,9 @@ class TestSmoke:
         )
         pephub_exchange_code_mock = mocker.patch(
             "pephubclient.pephub_oauth.pephub_oauth.PEPHubAuth._exchange_device_code_on_token",
-            return_value=test_jwt,
+            return_value=PEPHubDeviceTokenResponse(jwt_token=test_jwt),
         )
+        mocker.patch("pephubclient.pephub_oauth.pephub_oauth.time.sleep")
 
         pathlib_mock = mocker.patch(
             "pephubclient.files_manager.FilesManager.save_token_data"
@@ -66,7 +68,7 @@ class TestSmoke:
         """Without a token, the url is forwarded to the device-code flow."""
         login_mock = mocker.patch(
             "pephubclient.pephub_oauth.pephub_oauth.PEPHubAuth.login_to_pephub",
-            return_value=test_jwt,
+            return_value=PEPHubDeviceTokenResponse(jwt_token=test_jwt),
         )
         mocker.patch("pephubclient.files_manager.FilesManager.save_token_data")
 
@@ -113,7 +115,7 @@ class TestSmoke:
         [
             (
                 404,
-                "File does not exist, or you are unauthorized.",
+                "'some/project' does not exist, or you are unauthorized.",
             ),
             (
                 500,
@@ -164,7 +166,7 @@ class TestSmoke:
                 401,
                 "Unauthorized! Failure in uploading project.",
             ),
-            (233, "Unexpected Response Error."),
+            (233, "Unexpected return value."),
         ],
     )
     def test_push_with_pephub_error_response(
@@ -486,7 +488,7 @@ class TestViews:
             ),
             (
                 500,
-                "Internal server error.",
+                "Unexpected return value.",
             ),
         ],
     )

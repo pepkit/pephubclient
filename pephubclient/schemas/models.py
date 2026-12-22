@@ -36,7 +36,7 @@ class NewSchemaVersionModel(BaseModel):
 
     contributors: str | None = None
     release_notes: str | None = None
-    tags: list[str] | str | dict[str, str] | list[dict[str, str]] | None = (None,)
+    tags: list[str] | str | dict[str, str] | list[dict[str, str]] | None = None
     version: str
     schema_value: dict
 
@@ -69,7 +69,7 @@ class UpdateSchemaRecordFields(BaseModel):
 
 class UpdateSchemaVersionFields(BaseModel):
     contributors: str | None = None
-    schema_value: str | None = None
+    schema_value: dict | None = None
     release_notes: str | None = None
 
     model_config = ConfigDict(extra="forbid")
