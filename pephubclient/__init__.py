@@ -1,26 +1,22 @@
-from pephubclient.pephubclient import PEPHubClient
-from pephubclient.helpers import is_registry_path, save_pep
-import logging
-import coloredlogs
+import warnings
+from importlib.metadata import version
 
-__app_name__ = "pephubclient"
-__version__ = "0.6.0"
-__author__ = "Oleksandr Khoroshevskyi, Rafal Stepien"
+from pephubclient.constants import DEPRECATION_MESSAGE
+from pephubclient.helpers import is_registry_path, save_pep
+from pephubclient.pephubclient import PEPHubClient
+
+__app_name__: str = "pephubclient"
+__version__: str = version(__app_name__)
+__author__: str = "Oleksandr Khoroshevskyi, Rafal Stepien"
 
 
 __all__ = [
     "PEPHubClient",
-    __app_name__,
-    __author__,
-    __version__,
+    "__app_name__",
+    "__author__",
+    "__version__",
     "is_registry_path",
     "save_pep",
 ]
 
-
-_LOGGER = logging.getLogger(__app_name__)
-coloredlogs.install(
-    logger=_LOGGER,
-    datefmt="%H:%M:%S",
-    fmt="[%(levelname)s] [%(asctime)s] %(message)s",
-)
+warnings.warn(DEPRECATION_MESSAGE, DeprecationWarning, stacklevel=2)
