@@ -22,6 +22,11 @@ This is the last release. `pephubclient` is now part of [peppy](https://github.c
 - Allow 120 seconds to read an answer, for big projects
 - Send the token only to the server it was stored for
 - Importing `pephubclient` no longer sets up logging; only `phc` does
+- `phc` commands exit with code 1 when they fail; they exited with 0
+
+### Removed
+- URL constants such as `constants.PEPHUB_BASE_URL` and `schemas.constants.*_URL`; the client builds them from its base URL
+- `RequestManager.parse_header`
 
 ### Fixed
 - `push` no longer prints the whole project

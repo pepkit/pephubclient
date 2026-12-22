@@ -9,6 +9,7 @@ from urllib.parse import quote, urlencode
 import pandas as pd
 import peppy
 import requests
+import typer
 import yaml
 from peppy.const import (
     CFG_SAMPLE_TABLE_KEY,
@@ -302,7 +303,7 @@ class MessageHandler:
 
 def call_client_func(func: Callable[..., Any], **kwargs) -> Any:
     """
-    Catch exceptions in functions called through cli.
+    Call a function for the command line: print its error and exit with 1.
 
     Args:
         func: The function to call.
@@ -321,6 +322,7 @@ def call_client_func(func: Callable[..., Any], **kwargs) -> Any:
         MessageHandler.print_warning(f"PEP already exists. {err}")
     except OSError as err:
         MessageHandler.print_error(f"{err}")
+    raise typer.Exit(1)
 
 
 def is_registry_path(input_string: str) -> bool:

@@ -35,8 +35,6 @@ def get(
         schema_name=schema_name,
         version=version,
     )
-    if schema_value is None:  # the error is already printed
-        raise typer.Exit(1)
     if output is None:
         output = os.getcwd()
 
