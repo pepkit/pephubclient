@@ -59,6 +59,7 @@ addopts = "-rfE"
 testpaths = ["tests"]
 
 [tool.ruff]
+extend-exclude = ["docs"]
 line-length = 88
 
 [tool.ruff.lint]
