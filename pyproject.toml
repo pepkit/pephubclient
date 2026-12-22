@@ -28,6 +28,7 @@ dependencies = [
     "pandas>=2.0.0",
     "ubiquerg>=0.6.3",
     "coloredlogs>=15.0.1",
+    "logmuse>=0.3.1",
     "toml>=0.10.2",
     "typing_extensions>=4.0.0",
 ]

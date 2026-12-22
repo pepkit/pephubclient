@@ -1,8 +1,5 @@
-import logging
 import warnings
 from importlib.metadata import version
-
-import coloredlogs
 
 from pephubclient.constants import DEPRECATION_MESSAGE
 from pephubclient.helpers import is_registry_path, save_pep
@@ -23,10 +20,3 @@ __all__ = [
 ]
 
 warnings.warn(DEPRECATION_MESSAGE, DeprecationWarning, stacklevel=2)
-
-_LOGGER = logging.getLogger(__app_name__)
-coloredlogs.install(
-    logger=_LOGGER,
-    datefmt="%H:%M:%S",
-    fmt="[%(levelname)s] [%(asctime)s] %(message)s",
-)

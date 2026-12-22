@@ -1,3 +1,4 @@
+import logmuse
 import typer
 
 from pephubclient import __app_name__, __version__
@@ -94,8 +95,21 @@ def common(
     version: bool = typer.Option(
         None, "--version", "-v", callback=version_callback, help="App version"
     ),
+    verbosity: int | None = typer.Option(
+        None,
+        "--verbosity",
+        min=1,
+        max=5,
+        help="Set logging level: 1 (CRITICAL) to 5 (DEBUG)",
+    ),
+    logdev: bool = typer.Option(False, "--logdev", help="Use developer logging format"),
+    silent: bool = typer.Option(False, "--silent", help="Silence logging"),
 ) -> None:
-    pass
+    # This callback runs before any command, so it is where logging gets
+    # configured. Don't move this into `__init__.py`.
+    logmuse.init_logger(
+        __app_name__, verbosity=verbosity, devmode=logdev, silent=silent
+    )
 
 
 app.add_typer(schemas_app, name="schema")

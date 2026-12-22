@@ -11,6 +11,7 @@ This is the last release. `pephubclient` is now part of [peppy](https://github.c
 - Renew an expired sign-in with a PEPhub refresh token; `phc logout` revokes it
 - Send `User-Agent: pephubclient/<version>`
 - Warn on import and in the command line that the package has moved
+- `phc` options `--verbosity`, `--logdev` and `--silent`
 
 ### Changed
 - Send the token as `Authorization: Bearer <token>`
@@ -20,6 +21,7 @@ This is the last release. `pephubclient` is now part of [peppy](https://github.c
 - `phc login` checks for the browser sign-in every 2 seconds for up to 5 minutes
 - Allow 120 seconds to read an answer, for big projects
 - Send the token only to the server it was stored for
+- Importing `pephubclient` no longer sets up logging; only `phc` does
 
 ### Fixed
 - `push` no longer prints the whole project
