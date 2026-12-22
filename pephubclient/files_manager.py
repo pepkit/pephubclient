@@ -1,18 +1,59 @@
+import logging
 import os
 import tempfile
 import zipfile
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import pandas
 import toml
 import yaml
 
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+    import msvcrt
+
 from pephubclient.constants import CachedToken
 from pephubclient.exceptions import PEPExistsError
 
+_LOGGER = logging.getLogger("pephubclient")
+
 
 class FilesManager:
+    @staticmethod
+    @contextmanager
+    def lock(path: str) -> Iterator[None]:
+        """
+        Hold a lock on a file, shared by every process and thread that uses it.
+
+        The lock is on `<path>.lock`, because the file itself is replaced when
+        it is written. The system drops the lock if the process dies.
+
+        Args:
+            path: The file to lock.
+        """
+        Path(os.path.dirname(path) or ".").mkdir(parents=True, exist_ok=True)
+        with open(f"{path}.lock", "a") as f:
+            if fcntl:
+                fcntl.flock(f, fcntl.LOCK_EX)
+                yield
+                return
+            while True:
+                try:
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+                    break
+                except OSError:  # still locked after 10 seconds
+                    continue
+            try:
+                yield
+            finally:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
     @staticmethod
     def save_token_data(path: str, token: CachedToken) -> None:
         """
@@ -37,11 +78,17 @@ class FilesManager:
     @staticmethod
     def load_token_data(path: str) -> CachedToken:
         """
-        Load cached token data from the TOML file, or return defaults if missing.
+        Load cached token data from the TOML file.
+
+        Returns defaults (signed out) if the file is missing or damaged.
         """
-        with suppress(FileNotFoundError):
+        try:
             with open(path, "r") as f:
                 return CachedToken(**toml.load(f))
+        except FileNotFoundError:
+            pass
+        except (ValueError, IndexError, TypeError):
+            _LOGGER.warning(f"Ignoring a damaged PEPhub sign-in file: {path}")
         return CachedToken()
 
     @staticmethod

@@ -1,4 +1,5 @@
 import logging
+import os
 import threading
 import time
 from collections import deque
@@ -21,8 +22,14 @@ class Pacer:
     """
 
     def __init__(self) -> None:
-        self._lock = threading.Lock()
         self._sent: deque[float] = deque()
+        self._new_lock()
+        if hasattr(os, "register_at_fork"):
+            # A fork while another thread waits would copy a lock nobody releases.
+            os.register_at_fork(after_in_child=self._new_lock)
+
+    def _new_lock(self) -> None:
+        self._lock = threading.Lock()
 
     def wait(self, per_minute: int) -> None:
         """

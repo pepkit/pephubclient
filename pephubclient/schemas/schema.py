@@ -46,9 +46,11 @@ class PEPHubSchema(RequestManager):
         """
         pephub_response = self.send_request(
             method="GET",
-            url=self.connection.base_url
-            + PEPHUB_SCHEMA_VERSION_PATH.format(
-                namespace=namespace, schema_name=schema_name, version=version
+            url=self._build_url(
+                PEPHUB_SCHEMA_VERSION_PATH,
+                namespace=namespace,
+                schema_name=schema_name,
+                version=version,
             ),
             cookies=None,
         )
@@ -78,9 +80,10 @@ class PEPHubSchema(RequestManager):
         """
         pephub_response = self.send_request(
             method="GET",
-            url=self.connection.base_url
-            + PEPHUB_SCHEMA_VERSIONS_PATH.format(
-                namespace=namespace, schema_name=schema_name
+            url=self._build_url(
+                PEPHUB_SCHEMA_VERSIONS_PATH,
+                namespace=namespace,
+                schema_name=schema_name,
             ),
             cookies=None,
         )
@@ -131,9 +134,7 @@ class PEPHubSchema(RequestManager):
         Raises:
             ResponseError: If status is not 202.
         """
-        url = self.connection.base_url + PEPHUB_SCHEMA_NEW_SCHEMA_PATH.format(
-            namespace=namespace
-        )
+        url = self._build_url(PEPHUB_SCHEMA_NEW_SCHEMA_PATH, namespace=namespace)
         request_body = NewSchemaRecordModel(
             schema_name=schema_name,
             description=description,
@@ -193,8 +194,8 @@ class PEPHubSchema(RequestManager):
         Raises:
             ResponseError: If status is not 202.
         """
-        url = self.connection.base_url + PEPHUB_SCHEMA_NEW_VERSION_PATH.format(
-            namespace=namespace, schema_name=schema_name
+        url = self._build_url(
+            PEPHUB_SCHEMA_NEW_VERSION_PATH, namespace=namespace, schema_name=schema_name
         )
         request_body = NewSchemaVersionModel(
             contributors=contributors,
@@ -248,8 +249,8 @@ class PEPHubSchema(RequestManager):
 
         update_fields = update_fields.model_dump(exclude_none=True, exclude_unset=True)
 
-        url = self.connection.base_url + PEPHUB_SCHEMA_RECORD_PATH.format(
-            namespace=namespace, schema_name=schema_name
+        url = self._build_url(
+            PEPHUB_SCHEMA_RECORD_PATH, namespace=namespace, schema_name=schema_name
         )
 
         pephub_response = self.send_request(
@@ -296,8 +297,11 @@ class PEPHubSchema(RequestManager):
         Raises:
             ResponseError: If status is not 202.
         """
-        url = self.connection.base_url + PEPHUB_SCHEMA_VERSION_PATH.format(
-            namespace=namespace, schema_name=schema_name, version=version
+        url = self._build_url(
+            PEPHUB_SCHEMA_VERSION_PATH,
+            namespace=namespace,
+            schema_name=schema_name,
+            version=version,
         )
 
         if isinstance(update_fields, dict):
@@ -337,8 +341,8 @@ class PEPHubSchema(RequestManager):
             namespace: Namespace of the schema.
             schema_name: Name of the schema version.
         """
-        url = self.connection.base_url + PEPHUB_SCHEMA_RECORD_PATH.format(
-            namespace=namespace, schema_name=schema_name
+        url = self._build_url(
+            PEPHUB_SCHEMA_RECORD_PATH, namespace=namespace, schema_name=schema_name
         )
 
         pephub_response = self.send_request(
@@ -381,8 +385,11 @@ class PEPHubSchema(RequestManager):
         Raises:
             ResponseError: If status is not 202.
         """
-        url = self.connection.base_url + PEPHUB_SCHEMA_VERSION_PATH.format(
-            namespace=namespace, schema_name=schema_name, version=version
+        url = self._build_url(
+            PEPHUB_SCHEMA_VERSION_PATH,
+            namespace=namespace,
+            schema_name=schema_name,
+            version=version,
         )
 
         pephub_response = self.send_request(

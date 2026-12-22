@@ -192,6 +192,9 @@ class PEPHubSample(RequestManager):
         Returns:
             URL string.
         """
-        return self.connection.base_url + PEPHUB_SAMPLE_PATH.format(
-            namespace=namespace, project=name, sample_name=sample_name
+        return self._build_url(
+            PEPHUB_SAMPLE_PATH,
+            namespace=namespace,
+            project=name,
+            sample_name=sample_name,
         )

@@ -4,7 +4,7 @@ import time
 import requests
 from pydantic import BaseModel
 
-from pephubclient.connection import resolve_connection
+from pephubclient.connection import normalize_base_url, resolve_connection
 from pephubclient.constants import (
     DEFAULT_BASE_URL,
     PATH_TO_TOKEN_FILE,
@@ -55,7 +55,8 @@ class SignIn:
 
     @property
     def signed_in(self) -> bool:
-        return bool(self.stored.token)
+        """Whether calls send a token."""
+        return "Authorization" in self.connection.headers
 
     def store(self, stored: CachedToken) -> None:
         """Save a sign-in and send it from now on."""
@@ -66,8 +67,9 @@ class SignIn:
         """
         Get a new token with the stored refresh token, and store the new pair.
 
-        Refresh tokens rotate: the old one stops working, so the new pair is
-        written at once.
+        Refresh tokens rotate: the old one stops working, and using it again
+        revokes the sign-in. So only one process or thread refreshes at a time,
+        and the others use the pair it stored.
 
         Returns:
             False if there is no refresh token to use.
@@ -75,32 +77,34 @@ class SignIn:
         Raises:
             ResponseError: PEPhub refused the refresh token.
         """
-        on_disk = FilesManager.load_token_data(self.path)
-        if on_disk.token and on_disk.token != self.stored.token:
-            # Another process has refreshed already. Sending our refresh token
-            # again would count as reuse, which revokes the sign-in.
-            self._use(on_disk)
-            return True
-        if not self.stored.refresh_token:
-            return False
-        tokens = PEPHubAuth().refresh(
-            self.connection.base_url, self.stored.refresh_token
-        )
-        self.store(
-            self.stored.model_copy(
-                update={
-                    "token": tokens.jwt_token,
-                    "refresh_token": tokens.refresh_token,
-                }
+        refused = self.stored.token
+        with FilesManager.lock(self.path):
+            on_disk = FilesManager.load_token_data(self.path)
+            if on_disk.token and on_disk.token != refused:
+                self._use(on_disk)
+                return self.signed_in
+            if not self.stored.refresh_token:
+                return False
+            tokens = PEPHubAuth().refresh(
+                self.connection.base_url, self.stored.refresh_token
             )
-        )
-        return True
+            self.store(
+                self.stored.model_copy(
+                    update={
+                        "token": tokens.jwt_token,
+                        "refresh_token": tokens.refresh_token,
+                    }
+                )
+            )
+            return True
 
     def forget(self) -> None:
         """Revoke the refresh token on PEPhub and delete the stored sign-in."""
         if self.stored.refresh_token:
             try:
-                PEPHubAuth().revoke(self.connection.base_url, self.stored.refresh_token)
+                PEPHubAuth().revoke(
+                    normalize_base_url(self.stored.base_url), self.stored.refresh_token
+                )
             except (requests.RequestException, ResponseError) as err:
                 MessageHandler.print_warning(
                     f"Could not revoke the sign-in on PEPhub: {err}"
@@ -142,6 +146,8 @@ class PEPHubAuth(RequestManager):
                 )
             except PEPHubTokenExchangeException:
                 continue
+            except PEPHubResponseException:  # PEPhub has dropped the code
+                break
             MessageHandler.print_success("Successfully logged in!")
             return tokens
 
@@ -239,6 +245,6 @@ class PEPHubAuth(RequestManager):
         try:
             content = json.loads(PEPHubAuth.decode_response(response))
         except json.JSONDecodeError:
-            raise Exception("Something went wrong with GitHub response")
+            raise Exception("Something went wrong with PEPhub response")
 
         return model(**content)

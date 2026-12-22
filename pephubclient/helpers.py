@@ -4,7 +4,7 @@ import os
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Literal
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import pandas as pd
 import peppy
@@ -97,6 +97,20 @@ class RequestManager:
         if self.sign_in is None:
             return resolve_connection(None)
         return self.sign_in.connection
+
+    def _build_url(self, path_template: str, **segments: str) -> str:
+        """
+        Build a URL on this client's server, URL-encoding each segment.
+
+        Args:
+            path_template: Path with `{name}` placeholders.
+            **segments: Values for the placeholders.
+
+        Returns:
+            URL string.
+        """
+        quoted = {k: quote(str(v), safe="") for k, v in segments.items()}
+        return self.connection.base_url + path_template.format(**quoted)
 
     def send_request(
         self,
@@ -231,10 +245,10 @@ class RequestManager:
         response: requests.Response, encoding: str = "utf-8", output_json: bool = False
     ) -> str | dict:
         """
-        Decode the response from GitHub and pack the returned data into appropriate model.
+        Decode the response from PEPhub and pack the returned data into appropriate model.
 
         Args:
-            response: Response from GitHub.
+            response: Response from PEPhub.
             encoding: Response encoding.
             output_json: If True, return response in json format.
 
@@ -298,7 +312,7 @@ def call_client_func(func: Callable[..., Any], **kwargs) -> Any:
         The result of the function call.
     """
     try:
-        func(**kwargs)
+        return func(**kwargs)
     except ConnectionError as err:
         MessageHandler.print_error(f"Failed to connect to server. Try later. {err}")
     except ResponseError as err:

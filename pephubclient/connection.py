@@ -7,6 +7,11 @@ from pephubclient.constants import DEFAULT_BASE_URL, CachedToken
 USER_AGENT: str = f"pephubclient/{version('pephubclient')}"
 
 
+def normalize_base_url(url: str) -> str:
+    """The URL with exactly one "/" at the end."""
+    return url.rstrip("/") + "/"
+
+
 @dataclass(frozen=True)
 class Connection:
     """Where pephubclient calls PEPhub, and the headers it sends."""
@@ -20,8 +25,8 @@ def resolve_connection(stored: CachedToken | None) -> Connection:
     Decide the base URL and headers for calls to PEPhub.
 
     The base URL is `PEPHUB_BASE_URL` if set, else the URL stored at sign-in,
-    else the default. A stored token is sent as `Authorization: Bearer <jwt>`;
-    without one, calls are anonymous.
+    else the default. A stored token is sent as `Authorization: Bearer <jwt>`,
+    but only to the server it was stored for; otherwise calls are anonymous.
 
     Args:
         stored: The stored sign-in, or None.
@@ -29,10 +34,9 @@ def resolve_connection(stored: CachedToken | None) -> Connection:
     Returns:
         The connection to use.
     """
-    base = os.getenv("PEPHUB_BASE_URL") or (
-        stored.base_url if stored else DEFAULT_BASE_URL
-    )
+    stored_base = normalize_base_url(stored.base_url if stored else DEFAULT_BASE_URL)
+    base = normalize_base_url(os.getenv("PEPHUB_BASE_URL") or stored_base)
     headers = {"User-Agent": USER_AGENT}
-    if stored and stored.token:
+    if stored and stored.token and base == stored_base:
         headers["Authorization"] = f"Bearer {stored.token}"
-    return Connection(base.rstrip("/") + "/", headers)
+    return Connection(base, headers)

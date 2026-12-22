@@ -1,5 +1,19 @@
 <h1 align="center">PEPHubClient</h1>
 
+> [!WARNING]
+> **`pephubclient` has moved into [`peppy`](https://github.com/pepkit/peppy). Version 0.7.0 is the last release of this package.**
+>
+> Install peppy 0.50 or newer (`pip install "peppy>=0.50.0"`) and change:
+>
+> | Before | Now |
+> |---|---|
+> | `from pephubclient import PEPHubClient` | `from peppy.pephubclient import PEPHubClient` |
+> | `from pephubclient.helpers import ...` | `from peppy.pephubclient.helpers import ...` |
+> | `phc login`, `phc pull`, `phc push` | `peppy phc login`, `peppy phc pull`, `peppy phc push` |
+>
+> Both use the same sign-in file, so you do not need to sign in again.
+> Please report issues in the [peppy repository](https://github.com/pepkit/peppy/issues).
+
 [![PEP compatible](https://pepkit.github.io/img/PEP-compatible-green.svg)](https://pepkit.github.io)
 ![Run pytests](https://github.com/pepkit/pephubclient/workflows/Run%20pytests/badge.svg)
 [![pypi-badge](https://img.shields.io/pypi/v/pephubclient?color=%2334D058)](https://pypi.org/project/pephubclient)
@@ -21,7 +35,7 @@
 ---
 
 ## Installation
-To install `pepdbagent` use this command: 
+To install `pephubclient` use this command: 
 ```
 pip install pephubclient
 ```

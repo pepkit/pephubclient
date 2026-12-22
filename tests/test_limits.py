@@ -1,16 +1,19 @@
 import json
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 import requests
 
 from pephubclient.connection import resolve_connection
 from pephubclient.constants import DEFAULT_BASE_URL, CachedToken
-from pephubclient.exceptions import RateLimitError
+from pephubclient.exceptions import RateLimitError, ResponseError
 from pephubclient.files_manager import FilesManager
 from pephubclient.helpers import RequestManager
 from pephubclient.pacing import Pacer
-from pephubclient.pephub_oauth.pephub_oauth import SignIn
+from pephubclient.pephub_oauth.models import PEPHubDeviceTokenResponse
+from pephubclient.pephub_oauth.pephub_oauth import PEPHubAuth, SignIn
 from pephubclient.pephubclient import PEPHubClient
 
 BASE = "https://pephub.test/"
@@ -150,10 +153,13 @@ def test_refresh_stores_new_pair_atomically(token_file, transport, monkeypatch):
     ]
 
     assert sign_in.refresh()
+    assert sorted(os.listdir(os.path.dirname(token_file))) == [
+        "jwt.toml",
+        "jwt.toml.lock",
+    ]
 
     stored = FilesManager.load_token_data(token_file)
     assert (stored.token, stored.refresh_token, stored.base_url) == ("new", "r2", BASE)
-    assert os.listdir(os.path.dirname(token_file)) == ["jwt.toml"]
 
     # A crash while writing leaves the stored pair whole.
     def crash(*args, **kwargs):
@@ -165,7 +171,70 @@ def test_refresh_stores_new_pair_atomically(token_file, transport, monkeypatch):
 
     stored = FilesManager.load_token_data(token_file)
     assert (stored.token, stored.refresh_token) == ("new", "r2")
-    assert os.listdir(os.path.dirname(token_file)) == ["jwt.toml"]
+    assert not [f for f in os.listdir(os.path.dirname(token_file)) if "tmp" in f]
+
+
+def test_clients_refreshing_together_use_a_refresh_token_once(token_file, monkeypatch):
+    """PEPhub revokes the whole sign-in when a refresh token is used twice."""
+    FilesManager.save_token_data(
+        token_file, CachedToken(token="old", refresh_token="r1", base_url=BASE)
+    )
+    used = []
+
+    def refresh(self, base_url, refresh_token):
+        used.append(refresh_token)
+        time.sleep(0.05)
+        return PEPHubDeviceTokenResponse(jwt_token="new", refresh_token="r2")
+
+    monkeypatch.setattr(PEPHubAuth, "refresh", refresh)
+    sign_ins = [SignIn(token_file) for _ in range(8)]
+    with ThreadPoolExecutor(8) as pool:
+        results = list(pool.map(lambda s: s.refresh(), sign_ins))
+
+    assert used == ["r1"]
+    assert results == [True] * 8
+    assert {s.connection.headers["Authorization"] for s in sign_ins} == {"Bearer new"}
+
+
+def test_token_is_sent_only_to_its_own_server(token_file, monkeypatch):
+    FilesManager.save_token_data(token_file, CachedToken(token="abc", base_url=BASE))
+    monkeypatch.setenv("PEPHUB_BASE_URL", BASE.rstrip("/"))
+    assert SignIn(token_file).signed_in
+
+    monkeypatch.setenv("PEPHUB_BASE_URL", "https://other.test")
+    other = SignIn(token_file)
+    assert not other.signed_in
+    assert "Authorization" not in other.connection.headers
+
+
+@pytest.mark.parametrize("content", ["not toml = = [", "token = 5", "\x00"])
+def test_damaged_sign_in_file_means_signed_out(content, token_file):
+    with open(token_file, "w") as f:
+        f.write(content)
+    assert FilesManager.load_token_data(token_file) == CachedToken()
+
+
+def test_names_are_url_encoded(transport, sleeps):
+    transport.answers = [make_response(200, {}), make_response(404, {})]
+    client = PEPHubClient()
+    client.sample.get("ns", "a#b", "default", "s/1 ?x")
+    assert "/projects/ns/a%23b/samples/s%2F1%20%3Fx?" in transport.calls[0]["url"]
+
+    with pytest.raises(ResponseError):
+        client.find_project("n#s")
+    assert "/namespaces/n%23s/projects?" in transport.calls[1]["url"]
+
+
+def test_login_stops_when_the_code_expires(transport, monkeypatch):
+    monkeypatch.setattr(
+        "pephubclient.pephub_oauth.pephub_oauth.time.sleep", lambda s: None
+    )
+    transport.answers = [
+        make_response(200, {"device_code": "c", "auth_url": "u"}),
+        make_response(401, {}),
+        make_response(400, {}),
+    ]
+    assert PEPHubAuth().login_to_pephub(BASE) is None
 
 
 def test_pacer_never_exceeds_the_limit_in_any_minute(monkeypatch):

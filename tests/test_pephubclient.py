@@ -115,7 +115,7 @@ class TestSmoke:
         [
             (
                 404,
-                "File does not exist, or you are unauthorized.",
+                "'some/project' does not exist, or you are unauthorized.",
             ),
             (
                 500,

@@ -12,6 +12,8 @@ from typing_extensions import deprecated
 from ubiquerg import parse_registry_path
 
 from pephubclient.constants import (
+    PEPHUB_NAMESPACE_PROJECTS_PATH,
+    PEPHUB_PROJECT_PATH,
     CachedToken,
     RegistryPath,
     ResponseStatusCodes,
@@ -194,7 +196,6 @@ class PEPHubClient(RequestManager):
         pep_dict["config"] = pep_dict.pop(CONFIG_KEY)
         pep_dict["samples"] = pep_dict.pop(SAMPLE_RAW_DICT_KEY)
         pep_dict["subsamples"] = pep_dict.pop(SUBSAMPLE_RAW_LIST_KEY)
-        print(pep_dict)
         upload_data = ProjectUploadData(
             pep_dict=pep_dict,
             tag=tag,
@@ -337,7 +338,9 @@ class PEPHubClient(RequestManager):
             return correct_proj_dict.model_dump(by_alias=True)
 
         if pephub_response.status_code == ResponseStatusCodes.NOT_EXIST:
-            raise ResponseError("File does not exist, or you are unauthorized.")
+            raise ResponseError(
+                f"'{registry_path}' does not exist, or you are unauthorized."
+            )
         if pephub_response.status_code == ResponseStatusCodes.INTERNAL_ERROR:
             raise ResponseError(
                 f"Internal server error. Unexpected return value. Error: {pephub_response.status_code}"
@@ -370,12 +373,11 @@ class PEPHubClient(RequestManager):
         query_param = query_param or {}
         query_param["tag"] = self.registry_path.tag
 
-        endpoint = self.registry_path.namespace + "/" + self.registry_path.item
-
-        variables_string = self.parse_query_param(query_param)
-        endpoint += variables_string
-
-        return f"{self.connection.base_url}api/v1/projects/" + endpoint
+        return self._build_url(
+            PEPHUB_PROJECT_PATH,
+            namespace=self.registry_path.namespace,
+            project=self.registry_path.item,
+        ) + self.parse_query_param(query_param)
 
     def _build_project_search_url(
         self, namespace: str, query_param: dict = None
@@ -390,13 +392,9 @@ class PEPHubClient(RequestManager):
         Returns:
             URL string.
         """
-        variables_string = RequestManager.parse_query_param(query_param)
-        endpoint = variables_string
-
-        return (
-            f"{self.connection.base_url}api/v1/namespaces/{namespace}/projects"
-            + endpoint
-        )
+        return self._build_url(
+            PEPHUB_NAMESPACE_PROJECTS_PATH, namespace=namespace
+        ) + self.parse_query_param(query_param)
 
     def _build_push_request_url(self, namespace: str) -> str:
         """
@@ -408,4 +406,6 @@ class PEPHubClient(RequestManager):
         Returns:
             URL string.
         """
-        return f"{self.connection.base_url}api/v1/namespaces/{namespace}/projects/json"
+        return self._build_url(
+            f"{PEPHUB_NAMESPACE_PROJECTS_PATH}/json", namespace=namespace
+        )

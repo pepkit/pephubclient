@@ -249,13 +249,15 @@ class PEPHubView(RequestManager):
             URL string.
         """
         if sample_name:
-            return self.connection.base_url + PEPHUB_VIEW_SAMPLE_PATH.format(
+            return self._build_url(
+                PEPHUB_VIEW_SAMPLE_PATH,
                 namespace=namespace,
                 project=name,
                 view_name=view_name,
                 sample_name=sample_name,
             )
-        return self.connection.base_url + PEPHUB_VIEW_PATH.format(
+        return self._build_url(
+            PEPHUB_VIEW_PATH,
             namespace=namespace,
             project=name,
             view_name=view_name,

@@ -6,10 +6,18 @@ from pydantic import BaseModel, field_validator
 DEFAULT_BASE_URL: str = "https://pephub-api.databio.org/"
 
 # Paths below the base URL (see connection.resolve_connection).
+PEPHUB_PROJECT_PATH: str = "api/v1/projects/{namespace}/{project}"
+PEPHUB_NAMESPACE_PROJECTS_PATH: str = "api/v1/namespaces/{namespace}/projects"
 PEPHUB_SAMPLE_PATH: str = "api/v1/projects/{namespace}/{project}/samples/{sample_name}"
 PEPHUB_VIEW_PATH: str = "api/v1/projects/{namespace}/{project}/views/{view_name}"
 PEPHUB_VIEW_SAMPLE_PATH: str = (
     "api/v1/projects/{namespace}/{project}/views/{view_name}/{sample_name}"
+)
+
+DEPRECATION_MESSAGE: str = (
+    "pephubclient has moved into peppy and this is its last release. "
+    "Install peppy 0.50 or newer, import peppy.pephubclient, "
+    "and run 'peppy phc' in place of 'phc'."
 )
 
 SIGN_IN_EXPIRED: str = "Your PEPhub sign-in has expired. Run 'phc login'."
